@@ -941,7 +941,7 @@ getarg(char argch, const char *allargs, bool *hasopt)
 #else
 #define X11_OPTS ""
 #endif
-#define SDL_OPTS  "F"
+#define SDL_OPTS  "FW"
 
 static bool
 isoption(const char *word, char opt)
@@ -1018,6 +1018,9 @@ static void parsecmd(int argc,char *argv[])
 #if defined(_SDL)
       if (argch == 'F') {
         sdl_enable_fullscreen();
+      }
+      if (argch == 'W') {
+        sdl_enable_maximized();
       }
 #endif
       if (argch =='R')
@@ -1108,7 +1111,7 @@ static void parsecmd(int argc,char *argv[])
                          "[/X:xid] "
 #endif
 #if defined(_SDL)
-                         "[/F]"
+                         "[/F] [/W]"
 #endif
                          "\n\n"
 #ifndef UNIX
@@ -1130,6 +1133,7 @@ static void parsecmd(int argc,char *argv[])
 #endif
 #if defined(_SDL)
                "/F = Full-Screen\n"
+               "/W = Start maximized (Alt-F11 toggles maximizing)\n"
 #endif
                "/U = Allow unlimited lives\n"
                "/I = Start on a level other than 1\n", copyright);
@@ -1289,6 +1293,10 @@ static void inir(void)
   g_bWindowed=true;
   use_640x480_fullscreen=GetINIBool(INI_GRAPHICS_SETTINGS,"640x480",false,
                                     ININAME);
+#if defined(_SDL)
+  if (GetINIBool(INI_GRAPHICS_SETTINGS,"Maximized",false,ININAME))
+    sdl_enable_maximized();
+#endif
   use_async_screen_updates=GetINIBool(INI_GRAPHICS_SETTINGS,"Async",true,
                                       ININAME);
   cgaflag=GetINIBool(INI_GRAPHICS_SETTINGS,"CGA",false,ININAME);

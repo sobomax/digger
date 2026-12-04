@@ -16,6 +16,8 @@
 void doscreenupdate(bool wait_for_present);
 void switchmode(void);
 void sdl_enable_fullscreen(void);
+void sdl_enable_maximized(void);
+void sdl_toggle_maximized(void);
 
 #if defined(HAVE_SDL_X11_WINDOW)
 void sdl_set_x11_parent(unsigned int);
