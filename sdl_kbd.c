@@ -72,6 +72,12 @@ static int Handler(void *uptr, SDL_Event *event)
 			switchmode();
 			goto out;
 		}
+		/* ALT + F11 handling (maximize/restore the window) */
+		if (event->key.keysym.scancode == SDL_SCANCODE_F11 &&
+		    ((event->key.keysym.mod & KMOD_ALT) != 0)) {
+			sdl_toggle_maximized();
+			goto out;
+		}
                 kbuffer[klen].scancode = event->key.keysym.scancode;
                 kbuffer[klen].sym = event->key.keysym.sym;
                 klen++;
