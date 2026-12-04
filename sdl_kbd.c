@@ -52,6 +52,8 @@ static int16_t klen=0;
 static int Handler(void *uptr, SDL_Event *event)
 {
 	(void)uptr;
+	if (event->type == SDL_WINDOWEVENT && sdl_defer_window_event(event))
+		return (0);
 	if(event->type == SDL_KEYDOWN) {
 		if (klen == KBLEN) {
                         /* Buffer is full, drop some pieces */
@@ -70,6 +72,12 @@ static int Handler(void *uptr, SDL_Event *event)
                     event->key.keysym.scancode == SDL_SCANCODE_KP_ENTER) &&
 		    ((event->key.keysym.mod & KMOD_ALT) != 0)) {
 			switchmode();
+			goto out;
+		}
+		/* ALT + F11 handling (maximize/restore the window) */
+		if (event->key.keysym.scancode == SDL_SCANCODE_F11 &&
+		    ((event->key.keysym.mod & KMOD_ALT) != 0)) {
+			sdl_toggle_maximized();
 			goto out;
 		}
                 kbuffer[klen].scancode = event->key.keysym.scancode;
@@ -107,6 +115,7 @@ void initkeyb(void)
 
 void restorekeyb(void)
 {
+	SDL_SetEventFilter(NULL, NULL);
 }
 
 int16_t getkey(bool scancode)

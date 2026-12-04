@@ -79,11 +79,32 @@ static Window x11_parent = 0;
 #define SDL_FULLSCREEN (0x1 << 0)
 static uint32_t	addflag=0;
 
+/* SDL_MaximizeWindow()/SDL_RestoreWindow() and the SDL_WINDOW_MAXIMIZED
+ * flag appeared in SDL 2.0.16; window maximizing is a desktop concept,
+ * skip it entirely under Emscripten where the browser owns the viewport. */
+#if !defined(__EMSCRIPTEN__) && defined(SDL_VERSIONNUM) && \
+    (SDL_COMPILEDVERSION >= SDL_VERSIONNUM(2, 0, 16))
+#define HAVE_SDL_WINDOW_MAXIMIZE 1
+#endif
+
+#if defined(HAVE_SDL_WINDOW_MAXIMIZE)
+static bool start_maximized = false;
+static int normal_w, normal_h; /* windowed size to come back to */
+#endif
+
 static SDL_Window *window = NULL;
 static SDL_Renderer *renderer = NULL;
 static SDL_Texture *roottxt = NULL;
 static SDL_Surface *screen = NULL;
 static SDL_Surface *screen16 = NULL;
+
+enum display_window_event {
+	DISPLAY_WINDOW_MOVE,
+	DISPLAY_WINDOW_RESIZE,
+	DISPLAY_WINDOW_DISPLAY_CHANGE,
+	DISPLAY_WINDOW_VISIBILITY,
+	DISPLAY_WINDOW_EVENT_COUNT
+};
 
 struct sdl_display_state {
 	SDL_Thread *thread;
@@ -94,6 +115,8 @@ struct sdl_display_state {
 	bool stop;
 	bool pending;
 	bool mode_change_pending;
+	bool window_events_pending;
+	SDL_Event window_events[DISPLAY_WINDOW_EVENT_COUNT];
 	uint32_t mode_addflag;
 	uint32_t mode_prev_addflag;
 	uint32_t next_frame_seq;
@@ -104,6 +127,7 @@ struct sdl_display_state {
 };
 
 static struct sdl_display_state display = {0};
+static _Thread_local bool on_display_thread;
 
 struct ch2bmap_plane {
 	uint8_t const * const *sprites;
@@ -248,20 +272,82 @@ display_present_frame(SDL_Surface *frame16, uint32_t frame_seq)
 	}
 }
 
+/* The SDL event filter runs before the renderer's event watch. Defer
+ * window events that mutate renderer state so that watch runs on the
+ * display thread, not the thread pumping native window events. */
+bool
+sdl_defer_window_event(const SDL_Event *event)
+{
+	enum display_window_event slot;
+
+	if (on_display_thread || !display.thread_started ||
+	    event->window.windowID != SDL_GetWindowID(window))
+		return (false);
+
+	switch (event->window.event) {
+	case SDL_WINDOWEVENT_MOVED:
+		slot = DISPLAY_WINDOW_MOVE;
+		break;
+	case SDL_WINDOWEVENT_SIZE_CHANGED:
+		slot = DISPLAY_WINDOW_RESIZE;
+		break;
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+	case SDL_WINDOWEVENT_DISPLAY_CHANGED:
+		slot = DISPLAY_WINDOW_DISPLAY_CHANGE;
+		break;
+#endif
+	case SDL_WINDOWEVENT_SHOWN:
+	case SDL_WINDOWEVENT_HIDDEN:
+	case SDL_WINDOWEVENT_MINIMIZED:
+	case SDL_WINDOWEVENT_MAXIMIZED:
+	case SDL_WINDOWEVENT_RESTORED:
+		slot = DISPLAY_WINDOW_VISIBILITY;
+		break;
+	default:
+		return (false);
+	}
+
+	SDL_LockMutex(display.queue_lock);
+	/* Keep the newest event of each kind when the compositor sends a burst. */
+	display.window_events[slot] = *event;
+	display.window_events_pending = true;
+	SDL_CondSignal(display.queue_cv);
+	SDL_UnlockMutex(display.queue_lock);
+	return (true);
+}
+
+static void
+display_apply_window_events(SDL_Event *events)
+{
+	int i;
+
+	/* SDL_PushEvent runs the renderer's watch on this thread. Do not hold
+	 * queue_lock: the producer takes it from inside SDL's event filter. */
+	for (i = 0; i < DISPLAY_WINDOW_EVENT_COUNT; i++) {
+		if (events[i].type != 0)
+			SDL_PushEvent(&events[i]);
+	}
+	/* The game does not consume SDL_WINDOWEVENTs from the SDL queue. */
+	SDL_FlushEvent(SDL_WINDOWEVENT);
+}
+
 static int
 display_thread_main(void *arg)
 {
-	SDL_Surface *frame16;
+	SDL_Surface *old_frame16;
+	SDL_Event window_events[DISPLAY_WINDOW_EVENT_COUNT];
+	bool apply_window_events;
 	uint32_t frame_seq;
 	uint32_t desired_addflag;
 	uint32_t fallback_addflag;
 
 	(void)arg;
+	on_display_thread = true;
 
 	for (;;) {
 		SDL_LockMutex(display.queue_lock);
 		while (!display.pending && !display.stop &&
-		    !display.mode_change_pending)
+		    !display.mode_change_pending && !display.window_events_pending)
 			SDL_CondWait(display.queue_cv, display.queue_lock);
 		if (!display.pending && !display.mode_change_pending && display.stop) {
 			SDL_UnlockMutex(display.queue_lock);
@@ -281,13 +367,25 @@ display_thread_main(void *arg)
 			}
 			continue;
 		}
-		frame16 = display.pending16;
-		frame_seq = display.pending_frame_seq;
-		display.pending16 = display.work16;
-		display.work16 = frame16;
-		display.pending = false;
+		apply_window_events = display.window_events_pending;
+		if (apply_window_events) {
+			memcpy(window_events, display.window_events, sizeof(window_events));
+			memset(display.window_events, 0, sizeof(display.window_events));
+			display.window_events_pending = false;
+		}
+		frame_seq = 0;
+		if (display.pending) {
+			frame_seq = display.pending_frame_seq;
+			old_frame16 = display.work16;
+			display.work16 = display.pending16;
+			display.pending16 = old_frame16;
+			display.pending = false;
+		}
 		SDL_UnlockMutex(display.queue_lock);
-		display_present_frame(frame16, frame_seq);
+		if (apply_window_events)
+			display_apply_window_events(window_events);
+		/* Redraw the last frame on resize even if the game hasn't drawn. */
+		display_present_frame(display.work16, frame_seq);
 	}
 	return (0);
 }
@@ -353,6 +451,8 @@ display_async_discard(void)
 	display.stop = false;
 	display.pending = false;
 	display.mode_change_pending = false;
+	display.window_events_pending = false;
+	memset(display.window_events, 0, sizeof(display.window_events));
 	display.next_frame_seq = 0;
 	display.pending_frame_seq = 0;
 	atomic_store_explicit(&display.completed_frame_seq, 0, memory_order_relaxed);
@@ -452,6 +552,17 @@ setmode(void)
                     SDL_GetError());
                 return (false);
         }
+#if !defined(__EMSCRIPTEN__)
+        /* Scale the 640x400 picture to whatever size the window got,
+         * preserving its aspect ratio and letterboxing the difference
+         * (the bars get the default black draw color). */
+        if (SDL_RenderSetLogicalSize(renderer, SCREEN_WIDTH,
+            SCREEN_HEIGHT) != 0) {
+                fprintf(stderr, "SDL_RenderSetLogicalSize() failed: %s\n",
+                    SDL_GetError());
+                return (false);
+        }
+#endif
         roottxt = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
              SDL_TEXTUREACCESS_STREAMING, SCREEN_WIDTH, SCREEN_HEIGHT);
         if (roottxt == NULL) {
@@ -511,6 +622,17 @@ void vgainit(void)
 		window_flags |= SDL_WINDOW_BORDERLESS;
 	}
 #endif
+#if !defined(__EMSCRIPTEN__)
+	/* Let the user drag-resize and maximize the window; the renderer's
+	 * logical size keeps the picture in aspect. */
+#if defined(HAVE_SDL_X11_WINDOW)
+	if (x11_parent == 0) {
+		window_flags |= SDL_WINDOW_RESIZABLE;
+	}
+#else
+	window_flags |= SDL_WINDOW_RESIZABLE;
+#endif
+#endif
         window = SDL_CreateWindow("D I G G E R", SDL_WINDOWPOS_UNDEFINED,
             SDL_WINDOWPOS_UNDEFINED, SCREEN_WIDTH, SCREEN_HEIGHT, window_flags);
         if (window == NULL) {
@@ -518,6 +640,13 @@ void vgainit(void)
                     SDL_GetError());
                 exit(1);
         }
+#if defined(HAVE_SDL_WINDOW_MAXIMIZE)
+	if (start_maximized) {
+		normal_w = SCREEN_WIDTH;
+		normal_h = SCREEN_HEIGHT;
+		SDL_MaximizeWindow(window);
+	}
+#endif
 #if defined(__EMSCRIPTEN__)
 	ems_vid_init(window, &addflag, SCREEN_WIDTH, SCREEN_HEIGHT);
 #endif
@@ -774,6 +903,51 @@ sdl_enable_fullscreen(void)
 {
 #if !defined(__EMSCRIPTEN__)
   addflag |= SDL_FULLSCREEN;
+#endif
+}
+
+void
+sdl_enable_maximized(void)
+{
+#if defined(HAVE_SDL_WINDOW_MAXIMIZE)
+  start_maximized = true;
+#endif
+}
+
+/*
+ * Toggle between the maximized window and the size it had before (the
+ * window is created resizable, so it can also be dragged or maximized
+ * by the window manager itself; the renderer's logical size keeps the
+ * game picture in its native 640:400 aspect either way).
+ */
+void
+sdl_toggle_maximized(void)
+{
+#if defined(HAVE_SDL_WINDOW_MAXIMIZE)
+  uint32_t flags;
+  int w, h;
+
+  if (window == NULL) {
+    return;
+  }
+  flags = SDL_GetWindowFlags(window);
+  if ((flags & SDL_WINDOW_FULLSCREEN) != 0) {
+    /* Fullscreen already covers the screen; Alt-Enter is the way
+     * back out of it. */
+    return;
+  }
+  if ((flags & SDL_WINDOW_MAXIMIZED) != 0) {
+    SDL_RestoreWindow(window);
+    /* Not every window manager remembers the pre-maximized size. */
+    if (normal_w > 0 && normal_h > 0) {
+      SDL_SetWindowSize(window, normal_w, normal_h);
+    }
+  } else {
+    SDL_GetWindowSize(window, &w, &h);
+    normal_w = w >= SCREEN_WIDTH ? w : SCREEN_WIDTH;
+    normal_h = h >= SCREEN_HEIGHT ? h : SCREEN_HEIGHT;
+    SDL_MaximizeWindow(window);
+  }
 #endif
 }
 
