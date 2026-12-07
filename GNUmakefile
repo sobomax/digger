@@ -16,11 +16,17 @@ CFLAGS += -DDIGGER_INSTRUMENTATION
 endif
 RCFLAGS = -D_SDL -D_SDL_SOUND -std=gnu11 -Wall -DNO_SND_FILTER #-DNO_SND_EFFECTS
 # Clang warns about every libatomic operation on targets such as ARMv5.
-# Keep the diagnostic on targets where integer atomics are always lock-free.
-CLANG_ATOMICS_REQUIRE_LIBCALLS := $(shell printf '\#if defined(__clang__) && __CLANG_ATOMIC_INT_LOCK_FREE != 2\n1\n\#endif\n' | \
-  $(CC) -E -P - 2>/dev/null | tr -d '[:space:]')
-ifeq ($(CLANG_ATOMICS_REQUIRE_LIBCALLS),1)
+# Keep the diagnostic on targets where integer atomics are always lock-free:
+# __clang__ 1, __CLANG_ATOMIC_INT_LOCK_FREE 2 (no '#' to the shell, as for
+# USIPY_BIGENDIAN below), unless CLANG_ATOMICS is given (the two values).
+ifeq ($(origin CLANG_ATOMICS),undefined)
+CLANG_ATOMICS := $(shell echo __clang__ __CLANG_ATOMIC_INT_LOCK_FREE | \
+  $(CC) -E -P - 2>/dev/null)
+endif
+ifeq ($(word 1,$(CLANG_ATOMICS)),1)
+ifneq ($(word 2,$(CLANG_ATOMICS)),2)
 RCFLAGS += -Wno-atomic-alignment
+endif
 endif
 OBJS	= main.o digger.o drawing.o sprite.o scores.o record.o edrf.o edrf_feed.o sound.o \
 		sound_backend.o \
@@ -148,9 +154,18 @@ OBJS    +=  digger.res
 VPATH   += ./pkg/windows
 endif
 
-# microsippy reads words of what it parses in the host's byte order
-USIPY_BIGENDIAN := $(or $(shell printf '\#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__\n1\n\#else\n0\n\#endif\n' | \
-  $(CC) -E -P - 2>/dev/null | tr -d '[:space:]'),0)
+# microsippy reads words of what it parses in the host's byte order: that
+# of the compiler's __BYTE_ORDER__, 4321 for big endian (a compiler of none
+# is taken for little endian), unless USIPY_BIGENDIAN is given (0 or 1).
+# No '#' to the shell: GNU make 4.3 and later keep the backslash of a '\#'
+# in a function call, older ones drop it.
+ifeq ($(origin USIPY_BIGENDIAN),undefined)
+USIPY_BIGENDIAN := $(if $(filter 4321,$(shell echo __BYTE_ORDER__ | \
+  $(CC) -E -P - 2>/dev/null)),1,0)
+endif
+ifneq ($(filter-out 0 1,$(USIPY_BIGENDIAN))$(words $(USIPY_BIGENDIAN)),1)
+$(error USIPY_BIGENDIAN is '$(USIPY_BIGENDIAN)', not 0 or 1)
+endif
 
 ifeq ($(ARCH),FREEBSD)
 	OBJS	+= fbsd_sup.o	# strup()
