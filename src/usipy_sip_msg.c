@@ -341,6 +341,34 @@ usipy_sip_msg_parse_hdrs_impl(struct usipy_msg *mp, uint64_t parsemask, int topo
 }
 
 int
+usipy_sip_msg_hdr_parse_ro(const struct usipy_msg *mp, const struct usipy_sip_hdr *shp,
+  struct usipy_msg_heap *hp, union usipy_sip_hdr_parsed *pp)
+{
+
+    USIPY_DASSERT(shp >= mp->hdrs && shp < mp->hdrs + mp->nhdrs);
+
+    if (USIPY_MSG_HDR_PARSED(mp, shp->hf_type->cantype)) {
+        *pp = shp->parsed;
+    } else {
+        if (shp->hf_type->parse == NULL)
+            return (-1);
+        *pp = shp->hf_type->parse(hp, &shp->onwire.value);
+    }
+    return ((pp->generic == NULL) ? -1 : 0);
+}
+
+const struct usipy_sip_hdr *
+usipy_sip_msg_first_hdr(const struct usipy_msg *mp, int hf_type)
+{
+
+    for (unsigned int i = 0; i < mp->nhdrs; i++) {
+        if (mp->hdrs[i].hf_type->cantype == hf_type)
+            return (&mp->hdrs[i]);
+    }
+    return (NULL);
+}
+
+int
 usipy_sip_msg_get_tid(struct usipy_msg *mp, struct usipy_sip_tid *tp)
 {
     uint64_t seenmask = ~USIPY_HF_TID_MASK;
@@ -397,6 +425,53 @@ usipy_sip_msg_get_tid(struct usipy_msg *mp, struct usipy_sip_tid *tp)
         return (-1);
     tp->hash = usipy_sip_tid_hash(tp);
     return (0);
+}
+
+/*
+ * The URI of the first header of hf_type, a name-addr's, parsed into the
+ * message's heap.
+ */
+static int
+usipy_sip_msg_get_nameaddr_uri(struct usipy_msg *mp, int hf_type,
+  const struct usipy_sip_uri **upp)
+{
+    const struct usipy_sip_hdr_nameaddr *nap;
+    struct usipy_sip_uri *up;
+
+    USIPY_DASSERT(mp != NULL);
+    USIPY_DASSERT(upp != NULL);
+
+    if (usipy_sip_msg_parse_hdrs(mp, USIPY_HFT_MASK(hf_type), 1) != 0)
+        return (-1);
+    for (unsigned int i = 0; i < mp->nhdrs; i++) {
+        const struct usipy_sip_hdr *shp = &mp->hdrs[i];
+
+        if (shp->hf_type->cantype != hf_type)
+            continue;
+        nap = (hf_type == USIPY_HF_TO) ? shp->parsed.to : shp->parsed.from;
+        if (nap == NULL)
+            return (-1);
+        up = usipy_sip_uri_parse(&mp->heap, &nap->addr_spec);
+        if (up == NULL)
+            return (-1);
+        *upp = up;
+        return (0);
+    }
+    return (-1);
+}
+
+int
+usipy_sip_msg_get_from_uri(struct usipy_msg *mp, const struct usipy_sip_uri **upp)
+{
+
+    return (usipy_sip_msg_get_nameaddr_uri(mp, USIPY_HF_FROM, upp));
+}
+
+int
+usipy_sip_msg_get_to_uri(struct usipy_msg *mp, const struct usipy_sip_uri **upp)
+{
+
+    return (usipy_sip_msg_get_nameaddr_uri(mp, USIPY_HF_TO, upp));
 }
 
 static int

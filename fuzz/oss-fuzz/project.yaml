@@ -1,0 +1,15 @@
+# OSS-Fuzz project metadata for the usipy (microsippy) SIP receive path.
+#
+# STAGED INTEGRATION FILE: copy this file (with build.sh and Dockerfile)
+# into an OSS-Fuzz checkout as projects/microsippy/project.yaml. It is
+# not used from this repository. Field names follow the OSS-Fuzz project
+# schema (see e.g. projects/libxml2, projects/expat in an oss-fuzz
+# checkout).
+homepage: "https://github.com/sobomax/microsippy"
+language: c
+primary_contact: "sobomax@sippysoft.com"
+sanitizers:
+  - address
+fuzzing_engines:
+  - libfuzzer
+main_repo: 'https://github.com/sobomax/microsippy.git'

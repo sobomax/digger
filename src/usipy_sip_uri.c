@@ -58,12 +58,38 @@ usipy_sip_uri_parse(struct usipy_msg_heap *mhp, const struct usipy_str *surip)
     if (pnum.l == 0) {
         goto rollback;
     }
-    if (usipy_str_split_elem_nlws(&pnum, ':', &up->host) == 0) {
+    if (pnum.s.ro[0] == '[') {
+        /* An IPv6reference (RFC 3261 25.1), the brackets its own */
+        const char *rb = memchr(pnum.s.ro, ']', pnum.l);
+
+        if (rb == NULL) {
+            goto rollback;
+        }
+        up->host.s.ro = pnum.s.ro;
+        up->host.l = rb + 1 - pnum.s.ro;
+        pnum.s.ro += up->host.l;
+        pnum.l -= up->host.l;
+        if (pnum.l != 0) {
+            if (pnum.s.ro[0] != ':') {
+                goto rollback;
+            }
+            pnum.s.ro += 1;
+            pnum.l -= 1;
+            if (usipy_str_atoui_range(&pnum, &up->port, 1, 65535) != 0) {
+                goto rollback;
+            }
+        }
+    } else if (usipy_str_split_elem_nlws(&pnum, ':', &up->host) == 0) {
         if (usipy_str_atoui_range(&pnum, &up->port, 1, 65535) != 0) {
             goto rollback;
         }
     } else {
         up->host = pnum;
+    }
+    /* The split_elem_nlws(':') branch above leaves an empty host of a ':'
+     * right after the '@', and a URI without one is not a URI (RFC 3261 20) */
+    if (up->host.l == 0) {
+        goto rollback;
     }
 
     while (pspace.l != 0) {

@@ -1,10 +1,11 @@
 #include <stddef.h>
 
 #include "public/usipy_sip_msg.h"
+#include "public/usipy_sip_register.h"
+#include "public/usipy_sip_tm_utils.h"
 #include "public/usipy_sip_ua_utils.h"
 #include "public/usipy_str.h"
 #include "usipy_debug.h"
-#include "usipy_tm_uac.h"
 #include "usipy_tvpair.h"
 #include "usipy_sip_uri.h"
 
@@ -107,7 +108,7 @@ usipy_sip_register_handle_response(struct usipy_sip_register_state *statep,
     statep->status = (uint16_t)scode;
     statep->next_cseq = txp->common.id.cseq + 1;
     if ((scode == 401 || scode == 407) && !statep->auth_retry_started) {
-        rval = usipy_tm_uac_register_reply_auth(tm, tx_index, msg, usernamep,
+        rval = usipy_sip_tm_reply_auth(tm, tx_index, msg, usernamep,
           passwordp, qopp, NULL, 0);
         if (rval != USIPY_SIP_TM_OK) {
             statep->registering = 0;
@@ -129,8 +130,8 @@ usipy_sip_register_handle_response(struct usipy_sip_register_state *statep,
     statep->registering = 0;
     statep->auth_retry_started = 0;
     if (scode < 300) {
-        if (usipy_tm_uac_extract_register_expires(msg, usernamep,
-              &statep->expires, NULL) != 0 ||
+        if (usipy_sip_register_res_expires(msg, usernamep,
+              &statep->expires) != 0 ||
           usipy_sip_ua_schedule_refresh(statep->expires, now_ms,
             &statep->next_refresh_at_ms) != 0) {
             return (USIPY_SIP_TM_ERR_BADMSG);

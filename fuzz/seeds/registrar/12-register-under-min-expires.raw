@@ -1,0 +1,10 @@
+REGISTER sip:registrar.example.test SIP/2.0
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK-reg-12
+Max-Forwards: 70
+From: <sip:alice@registrar.example.test>;tag=f12
+To: <sip:alice@registrar.example.test>
+Call-ID: reg-12@192.0.2.10
+CSeq: 1 REGISTER
+Contact: <sip:alice@192.0.2.10:5060>;expires=30
+Content-Length: 0
+

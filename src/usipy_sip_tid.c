@@ -110,7 +110,9 @@ usipy_sip_tid_dump(const struct usipy_sip_tid *tp, const char *log_tag,
     DUMP_UINTHEX(hash);
 }
 
-#define HASH_STR(sp, sd, ot) MurmurHash3_32((sp)->s.ro, (sp)->l, sd, ot)
+/* An empty string's pointer may be NULL: hash an empty one of its own */
+#define HASH_STR(sp, sd, ot) \
+  MurmurHash3_32(((sp)->l > 0) ? (sp)->s.ro : "", (sp)->l, sd, ot)
 
 uint32_t
 usipy_sip_tid_hash(const struct usipy_sip_tid *tp)

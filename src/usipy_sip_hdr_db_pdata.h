@@ -37,7 +37,7 @@ static const struct usipy_fast_parser hdr_pdata = {
       USIPY_HF_generic, USIPY_HF_generic, USIPY_HF_ALSO, USIPY_HF_generic,
       USIPY_HF_generic, USIPY_HF_generic, USIPY_HF_generic, USIPY_HF_generic,
       USIPY_HF_generic, USIPY_HF_generic, USIPY_HF_CONTENTLENGTH,
-      USIPY_HF_generic, USIPY_HF_generic, USIPY_HF_REPLACES, USIPY_HF_generic,
+      USIPY_HF_generic, USIPY_HF_generic, USIPY_HF_REPLACES, USIPY_HF_MINEXPIRES,
       USIPY_HF_generic, USIPY_HF_generic, USIPY_HF_generic, USIPY_HF_generic,
       USIPY_HF_generic, USIPY_HF_generic, USIPY_HF_generic, USIPY_HF_generic,
       USIPY_HF_TO, USIPY_HF_REASON, USIPY_HF_generic, USIPY_HF_generic,

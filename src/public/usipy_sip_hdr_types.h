@@ -40,4 +40,5 @@
 #define USIPY_HF_SUPPORTED_c        39
 #define USIPY_HF_TO_c               40
 #define USIPY_HF_VIA_c              41
-#define USIPY_HF_max                41
+#define USIPY_HF_MINEXPIRES         42
+#define USIPY_HF_max                42

@@ -3,11 +3,16 @@
 #include <stddef.h>
 #include <string.h>
 
+/*
+ * Append blen bytes at bp to dst at off, if they fit in cap. No bytes is no
+ * memcpy(): an empty usipy_str may be USIPY_STR_NULL, its pointer NULL.
+ */
 #define USIPY_APPEND_MEM_OR_GOTO(label, dst, off, cap, bp, blen) do { \
         const size_t usipy_append_len = (size_t)(blen); \
         if ((off) + usipy_append_len > (cap)) \
             goto label; \
-        memcpy((dst) + (off), (bp), usipy_append_len); \
+        if (usipy_append_len != 0) \
+            memcpy((dst) + (off), (bp), usipy_append_len); \
         (off) += usipy_append_len; \
     } while (0)
 
@@ -15,7 +20,8 @@
         const size_t usipy_append_len = (size_t)(blen); \
         if ((off) + usipy_append_len > (cap)) \
             return (retval); \
-        memcpy((dst) + (off), (bp), usipy_append_len); \
+        if (usipy_append_len != 0) \
+            memcpy((dst) + (off), (bp), usipy_append_len); \
         (off) += usipy_append_len; \
     } while (0)
 

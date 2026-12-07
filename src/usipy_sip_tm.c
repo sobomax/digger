@@ -11,6 +11,7 @@
 #include "public/usipy_str.h"
 #include "public/usipy_sip_method_types.h"
 #include "public/usipy_sip_tm.h"
+#include "public/usipy_sip_tm_sockaddr.h"
 #include "public/usipy_sip_hdr_types.h"
 #include "public/usipy_sip_msg.h"
 #include "public/usipy_sip_sline.h"
@@ -201,55 +202,134 @@ usipy_sip_tm_init_luri(struct usipy_sip_tm *tm)
     }
 }
 
-static int
-usipy_sip_tm_init_laddr(struct usipy_sip_tm *tm)
+int
+usipy_sip_tm_addr_from_sockaddr(const struct sockaddr *sap, socklen_t salen,
+  enum usipy_sip_tm_transport transport, char *hostbuf, size_t hostbuf_len,
+  struct usipy_sip_tm_addr *ap)
 {
-    char abuf[INET6_ADDRSTRLEN];
-    const char *aname;
-    socklen_t alen;
     union {
-        struct sockaddr sa;
         struct sockaddr_in sin;
 #ifdef IPPROTO_IPV6
         struct sockaddr_in6 sin6;
 #endif
     } name;
+    const void *inaddrp;
+    uint16_t port;
 
-    memset(&name, '\0', sizeof(name));
-    alen = sizeof(name);
-    if (getsockname(tm->sock, &name.sa, &alen) != 0) {
-        return (-1);
-    }
-    tm->laddr.transport = tm->transport;
-    switch (name.sa.sa_family) {
+    USIPY_DASSERT(sap != NULL);
+    USIPY_DASSERT(hostbuf != NULL);
+    USIPY_DASSERT(ap != NULL);
+
+    switch (sap->sa_family) {
     case AF_INET:
-        aname = inet_ntop(AF_INET, &name.sin.sin_addr, abuf, sizeof(abuf));
-        if (aname == NULL) {
+        if (salen < (socklen_t)sizeof(name.sin)) {
+            errno = EINVAL;
             return (-1);
         }
-        tm->laddr.af = AF_INET;
-        tm->laddr.port = ntohs(name.sin.sin_port);
-        if (usipy_msg_heap_sprintf(&tm->heap, &tm->laddr.host, "%s", aname) != 0) {
-            return (-1);
-        }
+        memcpy(&name.sin, sap, sizeof(name.sin));
+        inaddrp = &name.sin.sin_addr;
+        port = ntohs(name.sin.sin_port);
         break;
 
 #ifdef IPPROTO_IPV6
     case AF_INET6:
-        aname = inet_ntop(AF_INET6, &name.sin6.sin6_addr, abuf, sizeof(abuf));
-        if (aname == NULL) {
+        if (salen < (socklen_t)sizeof(name.sin6)) {
+            errno = EINVAL;
             return (-1);
         }
-        tm->laddr.af = AF_INET6;
-        tm->laddr.port = ntohs(name.sin6.sin6_port);
-        if (usipy_msg_heap_sprintf(&tm->heap, &tm->laddr.host, "%s", aname) != 0) {
-            return (-1);
-        }
+        memcpy(&name.sin6, sap, sizeof(name.sin6));
+        inaddrp = &name.sin6.sin6_addr;
+        port = ntohs(name.sin6.sin6_port);
         break;
 #endif
 
     default:
         errno = EAFNOSUPPORT;
+        return (-1);
+    }
+    if (inet_ntop(sap->sa_family, inaddrp, hostbuf, hostbuf_len) == NULL) {
+        return (-1);
+    }
+    ap->af = sap->sa_family;
+    ap->port = port;
+    ap->transport = transport;
+    ap->host = (struct usipy_str){.s.ro = hostbuf, .l = strlen(hostbuf)};
+    return (0);
+}
+
+int
+usipy_sip_tm_addr_to_sockaddr(const struct usipy_sip_tm_addr *ap,
+  struct sockaddr_storage *ssp, socklen_t *slenp)
+{
+    char hbuf[USIPY_SIP_TM_ADDR_HOSTBUF_SIZE];
+    struct sockaddr_in sin;
+#ifdef IPPROTO_IPV6
+    struct sockaddr_in6 sin6;
+#endif
+
+    USIPY_DASSERT(ap != NULL);
+    USIPY_DASSERT(ssp != NULL);
+    USIPY_DASSERT(slenp != NULL);
+
+    if (ap->host.l == 0 || ap->host.l >= sizeof(hbuf)) {
+        errno = EINVAL;
+        return (-1);
+    }
+    memcpy(hbuf, ap->host.s.ro, ap->host.l);
+    hbuf[ap->host.l] = '\0';
+    memset(ssp, '\0', sizeof(*ssp));
+    switch (ap->af) {
+    case AF_INET:
+        memset(&sin, '\0', sizeof(sin));
+        if (inet_pton(AF_INET, hbuf, &sin.sin_addr) != 1) {
+            errno = EINVAL;
+            return (-1);
+        }
+        sin.sin_family = AF_INET;
+        sin.sin_port = htons(ap->port);
+        memcpy(ssp, &sin, sizeof(sin));
+        *slenp = sizeof(sin);
+        return (0);
+
+#ifdef IPPROTO_IPV6
+    case AF_INET6:
+        memset(&sin6, '\0', sizeof(sin6));
+        if (inet_pton(AF_INET6, hbuf, &sin6.sin6_addr) != 1) {
+            errno = EINVAL;
+            return (-1);
+        }
+        sin6.sin6_family = AF_INET6;
+        sin6.sin6_port = htons(ap->port);
+        memcpy(ssp, &sin6, sizeof(sin6));
+        *slenp = sizeof(sin6);
+        return (0);
+#endif
+
+    default:
+        errno = EAFNOSUPPORT;
+        return (-1);
+    }
+}
+
+static int
+usipy_sip_tm_init_laddr(struct usipy_sip_tm *tm)
+{
+    char abuf[USIPY_SIP_TM_ADDR_HOSTBUF_SIZE];
+    struct sockaddr_storage name;
+    struct usipy_sip_tm_addr laddr;
+    socklen_t alen;
+
+    memset(&name, '\0', sizeof(name));
+    alen = sizeof(name);
+    if (getsockname(tm->sock, (struct sockaddr *)&name, &alen) != 0) {
+        return (-1);
+    }
+    if (usipy_sip_tm_addr_from_sockaddr((const struct sockaddr *)&name, alen,
+      tm->transport, abuf, sizeof(abuf), &laddr) != 0) {
+        return (-1);
+    }
+    tm->laddr = laddr;
+    if (usipy_msg_heap_append(&tm->heap, &tm->laddr.host, &laddr.host) != 0) {
         return (-1);
     }
     if (usipy_sip_tm_init_luri(tm) != 0) {

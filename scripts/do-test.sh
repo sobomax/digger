@@ -9,7 +9,7 @@ TOOLSDIR=`dirname ${TOOLSPATH}`
 . "${TOOLSDIR}/test.common.sub"
 
 MLOG="${BUILDDIR}/monitor.log"
-TESTS="empty foobar 100trying ACK OPTIONS INVITE CANCEL 200OK"
+TESTS="empty foobar 100trying ACK OPTIONS ViaNoParams INVITE CANCEL 200OK"
 MON_PID=
 MON_PIPE_PID=
 

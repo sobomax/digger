@@ -27,7 +27,13 @@ usipy_fp_classify(const struct usipy_fast_parser *fp, const struct usipy_str *sp
         cval ^= fp->magic;
         res += cval;
     }
+    /*
+     * No shift as wide as res, or wider: the hash of a name longer than
+     * that is what x86 has always taken it to be, the shift's count modulo
+     * the width. No name of the tables is that long, and those of the ids a
+     * hash gives are checked.
+     */
     if (sp->l > 1)
-        res >>= (sp->l - 1);
+        res >>= (sp->l - 1) % (sizeof(res) * 8);
     return (fp->toid[res & 0xff]);
 }

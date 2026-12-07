@@ -7,6 +7,7 @@
 
 struct usipy_sip_hdr;
 struct usipy_sip_tid;
+struct usipy_sip_uri;
 
 struct usipy_sip_hdr_match {
     size_t hdrslen;
@@ -70,6 +71,9 @@ int usipy_sip_msg_parse_hdrs(struct usipy_msg *, uint64_t, int);
 int usipy_sip_msg_parse_hdrs_get(struct usipy_msg *, uint64_t, int,
   struct usipy_sip_hdr_match *);
 int usipy_sip_msg_get_tid(struct usipy_msg *, struct usipy_sip_tid *);
+/* The URI of the first From (To), parsed into the message's heap */
+int usipy_sip_msg_get_from_uri(struct usipy_msg *, const struct usipy_sip_uri **);
+int usipy_sip_msg_get_to_uri(struct usipy_msg *, const struct usipy_sip_uri **);
 
 #define USIPY_HFT_MASK(hft) ((uint64_t)1 << (hft))
 #define USIPY_HF_MASK(shp) (USIPY_HFT_MASK((shp)->hf_type->cantype))
