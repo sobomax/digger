@@ -24,6 +24,8 @@ usipy_sip_hdr_1token_build(const union usipy_sip_hdr_parsed *up, char *buf, size
     if (up->generic->l > len) {
         return (-1);
     }
-    memcpy(buf, up->generic->s.ro, up->generic->l);
+    if (up->generic->l != 0) {
+        memcpy(buf, up->generic->s.ro, up->generic->l);
+    }
     return ((int)up->generic->l);
 }

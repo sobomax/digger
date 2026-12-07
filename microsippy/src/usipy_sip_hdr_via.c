@@ -47,7 +47,7 @@ usipy_sip_hdr_via_parse(struct usipy_msg_heap *mhp,
     usipy_str_ltrm_b(&vp->sent_protocol.version); /* 2.0 */
     usipy_str_ltrm_e(&vp->sent_protocol.version);
     usipy_str_ltrm_b(&s4);
-    struct usipy_str paramspace;
+    struct usipy_str paramspace = USIPY_STR_NULL;
     if (usipy_str_split(&s4, ';', &sent_by, &paramspace) != 0) {
         sent_by = s4;
     } else {

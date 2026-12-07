@@ -11,6 +11,7 @@
 #include "public/usipy_sip_msg.h"
 #include "public/usipy_sip_dialog.h"
 #include "public/usipy_sip_ua.h"
+#include "public/usipy_platform.h"
 #include "public/usipy_sip_tm_utils.h"
 #include "public/usipy_sip_ua_utils.h"
 #include "public/usipy_sip_response_utils.h"
@@ -19,7 +20,6 @@
 #include "usipy_sip_res.h"
 #include "usipy_tvpair.h"
 #include "usipy_sip_uri.h"
-#include "usipy_tm_uac.h"
 #include "usipy_tm_uac_cli.h"
 
 enum ua_cli_id_mode {
@@ -453,7 +453,7 @@ ua_emit(void *arg, const struct usipy_sip_ua_emit *emitp)
     if (ctx == NULL || emitp == NULL) {
         return;
     }
-    if (run_tm_now(ctx, usipy_tm_uac_mono_ms(), "ua-emit-run") != USIPY_SIP_TM_OK) {
+    if (run_tm_now(ctx, usipy_platform_mono_ms(), "ua-emit-run") != USIPY_SIP_TM_OK) {
         return;
     }
     switch (emitp->type) {
@@ -478,7 +478,7 @@ ua_emit(void *arg, const struct usipy_sip_ua_emit *emitp)
 
     case USIPY_SIP_UA_EMIT_CONNECT:
         ctx->invite_index = emitp->transaction_index;
-        ctx->hangup_at_ms = usipy_tm_uac_mono_ms() + 60000u;
+        ctx->hangup_at_ms = usipy_platform_mono_ms() + 60000u;
         report_activityf(ctx, emitp->role == USIPY_SIP_TM_ROLE_UAS ?
           "answered" : "connected");
         return;
@@ -585,7 +585,7 @@ register_response(void *arg, size_t tx_index, const struct usipy_sip_tm_tx *txp,
     const int was_registered = ctx->reg.registered_once;
 
     if (usipy_sip_register_handle_response(&ctx->reg, ctx->tm, tx_index, txp, msg,
-          &ctx->username, &ctx->password, &ctx->qop, usipy_tm_uac_mono_ms(),
+          &ctx->username, &ctx->password, &ctx->qop, usipy_platform_mono_ms(),
           &reg_rval) != USIPY_SIP_TM_OK) {
         ctx->error = 1;
         ctx->stop = 1;
@@ -771,7 +771,7 @@ int
 main(int argc, char **argv)
 {
     enum ua_cli_id_mode id_mode = UA_CLI_ID_PRODUCTION;
-    struct usipy_tm_uac_production_ids production_ids = {0};
+    struct usipy_sip_tm_production_ids production_ids = {0};
     struct ua_cli_ctx ctx = {
       .sock = -1,
       .max_transactions = 32,
@@ -906,13 +906,13 @@ main(int argc, char **argv)
         goto done;
     }
     if (id_mode == UA_CLI_ID_PRODUCTION) {
-        if (usipy_tm_uac_production_ids_init(&production_ids) != 0) {
+        if (usipy_sip_tm_production_ids_init(&production_ids) != 0) {
             fprintf(stderr, "unable to initialize production identifiers\n");
             exit_reason = "id-init";
             goto done;
         }
         tm_id_policy.arg = &production_ids;
-        tm_id_policy.cb = usipy_tm_uac_production_id_policy;
+        tm_id_policy.cb = usipy_sip_tm_production_id_policy;
         ctx.call_id = production_ids.call_id_s;
     } else {
         blen = snprintf(debug_call_id, sizeof(debug_call_id), "ua-1@%s", server_ip);
@@ -969,10 +969,10 @@ main(int argc, char **argv)
     hin.peer = &ctx.peer;
     hin.local = &ctx.local;
     if (timeout_ms != 0) {
-        register_deadline_ms = usipy_tm_uac_mono_ms() + timeout_ms;
+        register_deadline_ms = usipy_platform_mono_ms() + timeout_ms;
     }
     while (!ctx.stop) {
-        uint64_t now_ms = usipy_tm_uac_mono_ms();
+        uint64_t now_ms = usipy_platform_mono_ms();
         uint64_t wake_at_ms = USIPY_SIP_TM_TIME_NONE;
         int wait_ms;
         ssize_t nread;
@@ -1086,7 +1086,7 @@ main(int argc, char **argv)
             exit_reason = "recv";
             goto done;
         }
-        hin.now_ms = usipy_tm_uac_mono_ms();
+        hin.now_ms = usipy_platform_mono_ms();
         hin.buf = rxbuf;
         hin.len = (size_t)nread;
         {

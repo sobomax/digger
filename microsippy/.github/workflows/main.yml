@@ -110,3 +110,82 @@ jobs:
       - name: Test
         working-directory: platforms/posix/build
         run: ctest -V
+
+  fuzz-smoke:
+    name: OSS-Fuzz SIP receive-path smoke (ASan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      CC: clang
+      CXX: clang++
+      CFLAGS: -fsanitize=address,fuzzer-no-link -fno-omit-frame-pointer
+      CXXFLAGS: -fsanitize=address,fuzzer-no-link -fno-omit-frame-pointer
+      LIB_FUZZING_ENGINE: -fsanitize=fuzzer
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the OSS-Fuzz target and run it on framed checked-in SIP messages (no fuzzing)
+        run: |
+          export OUT="$RUNNER_TEMP/fuzz-out"
+          mkdir -p "$OUT" "$RUNNER_TEMP/streams" "$RUNNER_TEMP/registrar-streams"
+          bash -eux fuzz/oss-fuzz/build.sh
+          cmake --build build --target usipy_fuzz_sip_recv_smoke usipy_fuzz_sip_registrar_smoke
+          build/fuzz/usipy_fuzz_sip_recv_smoke -o "$RUNNER_TEMP/streams" scripts/*.raw
+          "$OUT/fuzz_sip_recv" "$RUNNER_TEMP"/streams/*.stream
+          build/fuzz/usipy_fuzz_sip_registrar_smoke -o "$RUNNER_TEMP/registrar-streams" \
+            fuzz/seeds/registrar/*.raw scripts/*.raw
+          "$OUT/fuzz_sip_registrar" "$RUNNER_TEMP"/registrar-streams/*.stream
+
+  fuzz:
+    name: Fuzz ${{ matrix.target }} (${{ matrix.sanitizer }})
+    needs: fuzz-smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address, undefined, memory]
+        target: [sip_recv, sip_registrar]
+        include:
+          - target: sip_recv
+            seeds: scripts/*.raw
+          - target: sip_registrar
+            seeds: fuzz/seeds/registrar/*.raw scripts/*.raw
+    env:
+      CC: clang
+      CXX: clang++
+      LIB_FUZZING_ENGINE: -fsanitize=fuzzer
+      FUZZ_SECONDS: 600
+      ASAN_OPTIONS: detect_stack_use_after_return=1
+      UBSAN_OPTIONS: print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the target with the ${{ matrix.sanitizer }} sanitizer
+        run: |
+          case "${{ matrix.sanitizer }}" in
+          address) san='-fsanitize=address' ;;
+          undefined) san='-fsanitize=undefined -fno-sanitize-recover=all' ;;
+          memory) san='-fsanitize=memory -fsanitize-memory-track-origins=2' ;;
+          esac
+          export CFLAGS="${san} -fsanitize=fuzzer-no-link -fno-omit-frame-pointer -g -O1"
+          export CXXFLAGS="${CFLAGS}"
+          export OUT="$RUNNER_TEMP/fuzz-out"
+          mkdir -p "$OUT"
+          bash -eux fuzz/oss-fuzz/build.sh
+          cmake --build build --target usipy_fuzz_${{ matrix.target }}_smoke
+      - name: Fuzz for ${{ env.FUZZ_SECONDS }} seconds from the framed checked-in SIP messages
+        run: |
+          mkdir -p corpus artifacts
+          build/fuzz/usipy_fuzz_${{ matrix.target }}_smoke -o corpus ${{ matrix.seeds }}
+          "$RUNNER_TEMP/fuzz-out/fuzz_${{ matrix.target }}" -fork="$(nproc)" \
+            -max_total_time="${FUZZ_SECONDS}" -timeout=25 -rss_limit_mb=2560 \
+            -print_final_stats=1 -artifact_prefix=artifacts/ corpus
+      - name: Upload the crash
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-${{ matrix.target }}-${{ matrix.sanitizer }}-artifacts
+          path: artifacts

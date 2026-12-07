@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "usipy_append_priv.h"
 #include "usipy_debug.h"
 #include "public/usipy_str.h"
 
@@ -16,11 +17,7 @@ usipy_strbuf_append(const struct usipy_str *sp, char *buf, size_t len,
     USIPY_DASSERT(sp != NULL);
     USIPY_DASSERT(buf != NULL);
     USIPY_DASSERT(offp != NULL);
-    if (*offp + sp->l > len) {
-        return (-1);
-    }
-    memcpy(buf + *offp, sp->s.ro, sp->l);
-    *offp += sp->l;
+    USIPY_APPEND_STR_OR_RETURN(-1, buf, *offp, len, sp);
     return (0);
 }
 

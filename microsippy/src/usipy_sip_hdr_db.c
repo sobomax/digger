@@ -76,6 +76,13 @@ static const struct usipy_hdr_db_entr usipy_hdr_db[USIPY_HF_max + 1] = {
       .build = usipy_sip_hdr_1token_build,
       .parsed_memb_name = "generic"
     },
+    [USIPY_HF_MINEXPIRES] = {
+      .cantype = USIPY_HF_MINEXPIRES,
+      .name = USIPY_2STR("Min-Expires"),
+      .parse = usipy_sip_hdr_1token_parse,
+      .build = usipy_sip_hdr_1token_build,
+      .parsed_memb_name = "generic"
+    },
     [USIPY_HF_FROM] = {
       .cantype = USIPY_HF_FROM,
       .name = USIPY_2STR("From"),
@@ -227,7 +234,7 @@ usipy_hdr_db_lookup(const struct usipy_str *hname)
     r = &usipy_hdr_db[hid];
     if (hid != USIPY_HF_generic) {
         if (r->name.l != hname->l || turbo_casebcmp(r->name.s.ro, hname->s.ro, hname->l) != 0) {
-            hid = USIPY_HF_generic;
+            r = &usipy_hdr_db[USIPY_HF_generic];
         }
     }
     return (r);

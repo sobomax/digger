@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "public/usipy_sip_tm_sockaddr.h"
 #include "usipy_tm_uac_cli.h"
 
 int
@@ -31,41 +32,20 @@ usipy_tm_uac_cli_parse_target(const char *ip, uint16_t port,
   struct sockaddr_storage *ss, socklen_t *slenp,
   struct usipy_sip_tm_addr *targetp)
 {
-    struct in_addr v4;
-#ifdef AF_INET6
-    struct in6_addr v6;
-#endif
+    struct usipy_sip_tm_addr target = {
+      .af = AF_INET,
+      .port = port,
+      .transport = USIPY_SIP_TM_TRANSPORT_UDP,
+      .host = {.s.ro = ip, .l = strlen(ip)},
+    };
 
-    memset(ss, '\0', sizeof(*ss));
-    if (inet_pton(AF_INET, ip, &v4) == 1) {
-        struct sockaddr_in *sin = (struct sockaddr_in *)ss;
-
-        sin->sin_family = AF_INET;
-        sin->sin_port = htons(port);
-        sin->sin_addr = v4;
-        *slenp = sizeof(*sin);
-        targetp->af = AF_INET;
-    } else {
-#ifdef AF_INET6
-        if (inet_pton(AF_INET6, ip, &v6) != 1) {
+    if (usipy_sip_tm_addr_to_sockaddr(&target, ss, slenp) != 0) {
+        target.af = AF_INET6;
+        if (usipy_sip_tm_addr_to_sockaddr(&target, ss, slenp) != 0) {
             return (-1);
         }
-        {
-            struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)ss;
-
-            sin6->sin6_family = AF_INET6;
-            sin6->sin6_port = htons(port);
-            sin6->sin6_addr = v6;
-            *slenp = sizeof(*sin6);
-            targetp->af = AF_INET6;
-        }
-#else
-        return (-1);
-#endif
     }
-    targetp->port = port;
-    targetp->transport = USIPY_SIP_TM_TRANSPORT_UDP;
-    targetp->host = (struct usipy_str){.s.ro = ip, .l = strlen(ip)};
+    *targetp = target;
     return (0);
 }
 

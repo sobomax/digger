@@ -38,18 +38,16 @@ void
 usipy_msg_heap_init(struct usipy_msg_heap *hp, void *bp, size_t len, size_t *checkpoints,
   size_t ncheckpoints)
 {
-    uintptr_t ralgn;
+    const uintptr_t amask = (1 << USIPY_MEM_ALIGNOF) - 1;
+    const size_t gap = (size_t)(-(uintptr_t)bp & amask);
 
     hp->alen = 0;
-    hp->first = bp;
+    hp->first = (void *)((uintptr_t)bp + gap);
     hp->checkpoints = checkpoints;
     hp->ncheckpoints = ncheckpoints;
     hp->checkpoint_top = 0;
-    ralgn = USIPY_REALIGN((uintptr_t)hp->first);
-    if ((void *)ralgn != hp->first) {
-        hp->first = (void *)(ralgn + (1 << USIPY_MEM_ALIGNOF));
-    }
-    hp->tsize = USIPY_REALIGN(len - ((char *)hp->first - (char *)bp));
+    /* A buffer no longer than its alignment gap is an empty heap */
+    hp->tsize = (len > gap) ? USIPY_REALIGN(len - gap) : 0;
 }
 
 size_t

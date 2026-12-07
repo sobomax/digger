@@ -3,13 +3,27 @@
 
 #include "public/usipy_str.h"
 
+/*
+ * The first dlm in x, NULL if none. An empty usipy_str may be
+ * USIPY_STR_NULL, whose pointer is NULL, which memchr() is not to be
+ * given, even for no bytes.
+ */
+static const char *
+usipy_str_chr(const struct usipy_str *x, unsigned char dlm)
+{
+
+    if (x->l == 0)
+        return (NULL);
+    return (memchr(x->s.ro, dlm, x->l));
+}
+
 int
 usipy_str_split(const struct usipy_str *x, unsigned char dlm,
   struct usipy_str *y, struct usipy_str *z)
 {
     const char *r;
 
-    r = memchr(x->s.ro, dlm, x->l);
+    r = usipy_str_chr(x, dlm);
     if (r == NULL)
         return (-1);
     y->l = r - x->s.ro;
@@ -28,7 +42,7 @@ usipy_str_split_elem(struct usipy_str *iter, unsigned char dlm,
     struct usipy_str left, right;
 
 
-    r = memchr(iter->s.ro, dlm, iter->l);
+    r = usipy_str_chr(iter, dlm);
     if (r == NULL)
         return (-1);
 
@@ -52,7 +66,7 @@ usipy_str_split_elem_nlws(struct usipy_str *iter, unsigned char dlm,
     struct usipy_str left, right;
 
 
-    r = memchr(iter->s.ro, dlm, iter->l);
+    r = usipy_str_chr(iter, dlm);
     if (r == NULL)
         return (-1);
 
@@ -73,7 +87,7 @@ usipy_str_split3(const struct usipy_str *x, unsigned char dlm,
     const char *r[2];
     size_t nremain;
 
-    r[0] = memchr(x->s.ro, dlm, x->l);
+    r[0] = usipy_str_chr(x, dlm);
     if (r[0] == NULL)
         return (-1);
     nremain = x->s.ro + x->l - (r[0] + 1);
@@ -99,6 +113,9 @@ usipy_str_atoui_range(const struct usipy_str *x, unsigned int *res,
     unsigned int r = 0, d;
     const char *cp;
 
+    /* No digits are no number, and an empty one's pointer may be NULL */
+    if (x->l == 0)
+        return (-1);
     for (cp = x->s.ro; cp < (x->s.ro + x->l); cp++) {
         if (*cp > '9' || *cp < '0')
             return -1;
@@ -120,6 +137,9 @@ usipy_str_splitlws(const struct usipy_str *ivp, struct usipy_str *ovp1,
 {
     const char *cp;
 
+    /* An empty one has no LWS, and its pointer may be NULL */
+    if (ivp->l == 0)
+        return (-1);
     for (cp = ivp->s.ro; cp < (ivp->s.ro + ivp->l); cp++) {
         if (USIPY_ISLWS(*cp))
             goto lws_found;
