@@ -379,9 +379,10 @@ IF ((UNIX OR WIN32) AND NOT EMSCRIPTEN)
     ${MSRC}/usipy_sip_res.c
     ${MSRC}/usipy_sip_response_utils.c
     ${MSRC}/usipy_sip_tm_utils.c
+    ${MSRC}/usipy_sip_register.c
+    ${MSRC}/usipy_sip_registrar.c
     ${MSRC}/usipy_sip_dialog.c
     ${MSRC}/usipy_platform.c
-    microsippy/platforms/posix/usipy_tm_uac.c
     ${DIGGER_SIP_PLATFORM_SOURCE}
   )
   TARGET_INCLUDE_DIRECTORIES(digger PRIVATE

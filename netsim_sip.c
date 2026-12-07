@@ -18,6 +18,7 @@
 
 #if NETSIM_PLATFORM_SUPPORTED
 
+#include "microsippy/src/public/usipy_platform.h"
 #include "microsippy/src/public/usipy_sip_dialog.h"
 #include "microsippy/src/public/usipy_sip_response_utils.h"
 #include "microsippy/src/public/usipy_sip_tm_utils.h"
@@ -133,10 +134,7 @@ static void ua_emit(void *, const struct usipy_sip_ua_emit *);
 static int start_register(struct netsim_sip *);
 static void schedule_register_retry(struct netsim_sip *sp, uint64_t now_ms);
 
-static void sip_log(const char *fmt, ...)
-  __attribute__ ((format (printf, 1, 2)));
-
-static void
+void
 sip_log(const char *fmt, ...)
 {
   va_list ap;
@@ -569,35 +567,6 @@ resolve_local_tm_addr_for_peer(const struct netsim_sip *sp,
   return (true);
 }
 
-/*
- * The SIP ids the transactions take, fresh each time they're asked for (a
- * transaction keeps the ones it got first): a Call-ID and a tag of its own
- * for each call, a branch of its own for each transaction. With the same
- * ones for all of them, as microsippy's production policy has them (for its
- * tools, one call each), one call's BYE retransmitted late would hang up
- * the next one, the same dialog as far as the peer could tell.
- */
-static int
-id_policy(void *arg, struct usipy_msg_heap *mhp,
-  const struct usipy_sip_tm_id_policy_in *inp,
-  struct usipy_sip_tm_id_policy_out *outp)
-{
-  struct netsim_sip *sp = arg;
-  const struct usipy_tm_uac_production_ids *idsp = &sp->production_ids;
-  unsigned long seq;
-
-  (void)inp;
-  seq = (unsigned long)++sp->id_seq;
-  if (usipy_msg_heap_sprintf(mhp, &outp->branch, "z9hG4bK-%s-%lx",
-        idsp->branch_seed, seq) != 0 ||
-      usipy_msg_heap_sprintf(mhp, &outp->local_tag, "%s-%lx",
-        idsp->local_tag, seq) != 0 ||
-      usipy_msg_heap_sprintf(mhp, &outp->call_id, "%.*s-%lx",
-        USIPY_SFMT(&idsp->call_id_s), seq) != 0)
-    return (-1);
-  return (0);
-}
-
 static int
 init_tm_ua(struct netsim_sip *sp, char *errbuf, size_t errbuf_len)
 {
@@ -605,9 +574,15 @@ init_tm_ua(struct netsim_sip *sp, char *errbuf, size_t errbuf_len)
     .arg = sp,
     .incoming_request = incoming_request,
   };
+  /*
+   * A Call-ID and a tag of its own for each call, a branch of its own for
+   * each transaction: with the same ones for all of them, one call's BYE
+   * retransmitted late would hang up the next one, the same dialog as far
+   * as the peer could tell.
+   */
   const struct usipy_sip_tm_id_policy ids = {
-    .arg = sp,
-    .cb = id_policy,
+    .arg = &sp->production_ids,
+    .cb = usipy_sip_tm_production_id_policy,
   };
   struct usipy_sip_tm_ctor_params tm_ctorp = {
     .sock = (int)sp->sock,
@@ -780,7 +755,7 @@ start_pending_call(struct netsim_sip *sp)
   struct usipy_sip_ua_event ev = {0};
   struct usipy_sip_ua_dial_params *dialp = &ev.data.dial;
   char local_host[NETSIM_SIP_HOST_BUFSIZE];
-  const struct netsim_sip_peer_binding *bp = NULL;
+  struct netsim_sip_peer_target peer;
   const struct usipy_str *to_user;
   struct usipy_sip_tm_addr target;
   /* A peer that doesn't answer at all is soon given up on: 5s of no
@@ -797,10 +772,12 @@ start_pending_call(struct netsim_sip *sp)
       usipy_sip_ua_get_state(sp->ua) != USIPY_SIP_UA_STATE_IDLE)
     return (USIPY_SIP_TM_ERR_UNSUPPORTED);
   if (local_registrar_mode(sp)) {
-    bp = peer_binding_find_const(sp, &sp->pending_call.target_user);
+    const struct usipy_sip_registrar_binding *bp;
+
+    bp = registrar_find(sp, &sp->pending_call.target_user, &peer);
     if (bp == NULL)
       return (USIPY_SIP_TM_ERR_UNSUPPORTED);
-    target = bp->target;
+    target = peer.target;
   } else {
     target = server_target(sp);
   }
@@ -819,8 +796,8 @@ start_pending_call(struct netsim_sip *sp)
       },
       .request_target = local_registrar_mode(sp) ?
         &(struct usipy_sip_tm_request_target){
-          .request_uri = &bp->contact_uri,
-          .target = &bp->target,
+          .request_uri = &peer.contact_uri,
+          .target = &peer.target,
         } : &(struct usipy_sip_tm_request_target){0},
       .local = &(struct usipy_sip_tm_addr){
         .af = AF_INET,
@@ -979,28 +956,7 @@ incoming_request(void *arg, const struct usipy_sip_tm_handle_incoming_in *hin,
     memset(&peer_addr, '\0', sizeof(peer_addr));
   method_type = msg->sline.parsed.rl.method->cantype;
   if (local_registrar_mode(sp) && method_type == USIPY_SIP_METHOD_REGISTER) {
-    struct netsim_sip_register_binding binding;
-    const struct usipy_str *expected_peer_user;
-    int rval;
-
-    expected_peer_user = NULL;
-    if (sp->cfg.peer_user.l != 0)
-      expected_peer_user = &sp->cfg.peer_user;
-    rval = extract_register_binding(msg, expected_peer_user, &binding);
-    if (rval != USIPY_SIP_TM_OK ||
-        send_register_ok(sp, hin, msg, &binding.contact_uri, binding.expires) !=
-          USIPY_SIP_TM_OK ||
-        store_peer_registration(sp, hin, &(const struct usipy_str){
-          .s.ro = binding.peer_user,
-          .l = strlen(binding.peer_user),
-        }, &binding.contact_uri,
-          binding.target_host, binding.target_port, binding.expires) !=
-          USIPY_SIP_TM_OK) {
-      (void)usipy_sip_tm_send_simple_response(sp->tm, hin, msg,
-        &netsim_sip_res_forbidden);
-      if (rval != USIPY_SIP_TM_OK)
-        sip_log("REGISTER rejected rval=%d", rval);
-    }
+    registrar_handle(sp, hin, msg);
     return;
   }
   if (!local_registrar_mode(sp) && !usipy_sip_tm_addr_same(&sp->server_addr, hin->peer)) {
@@ -1285,6 +1241,7 @@ netsim_sip_create(const struct netsim_sip_config *cfgp, netsim_socket_t sock,
   }
   sp->sock = sock;
   netsim_sip_config_clone(&sp->cfg, cfgp);
+  registrar_init(sp);
   sp->reg.requested_expires = 300;
   sp->reg.next_cseq = 1;
   sp->next_invite_cseq = 1;
@@ -1330,7 +1287,7 @@ netsim_sip_create(const struct netsim_sip_config *cfgp, netsim_socket_t sock,
     sp->request_uri = (struct usipy_str){.s.ro = sp->request_uri_buf,
       .l = strlen(sp->request_uri_buf)};
   }
-  if (usipy_tm_uac_production_ids_init(&sp->production_ids) != 0) {
+  if (usipy_sip_tm_production_ids_init(&sp->production_ids) != 0) {
     snprintf(errbuf, errbuf_len, "cannot initialize SIP ids");
     free(sp);
     return (NULL);
@@ -1360,17 +1317,10 @@ bool
 netsim_sip_run(struct netsim_sip *sp)
 {
   uint64_t now_ms;
-  size_t i;
 
   now_ms = netsim_sip_now_ms();
-  for (i = 0; i < NETSIM_SIP_MAX_REGISTERED; i++) {
-      if (sp->peer_bindings[i].valid &&
-        now_ms >= sp->peer_bindings[i].expires_at_ms) {
-      sip_log("peer registration expired user=%.*s",
-        USIPY_SFMT(&sp->peer_bindings[i].peer_user));
-      peer_binding_clear(&sp->peer_bindings[i]);
-    }
-  }
+  if (local_registrar_mode(sp))
+    (void)usipy_sip_registrar_reap(&sp->registrar, now_ms);
   if (apply_ua_reset(sp) != USIPY_SIP_TM_OK) {
     sip_log("UA reset failed");
     if (sp->current.valid)
@@ -1388,7 +1338,7 @@ netsim_sip_run(struct netsim_sip *sp)
       usipy_sip_ua_get_state(sp->ua) == USIPY_SIP_UA_STATE_IDLE &&
       now_ms >= sp->pending_call.retry_at_ms &&
       (!local_registrar_mode(sp) ||
-       peer_binding_find_const(sp, &sp->pending_call.target_user) != NULL)) {
+       registrar_find(sp, &sp->pending_call.target_user, NULL) != NULL)) {
     int rval;
 
     sip_log("starting pending INVITE session=0x%016llx", 
@@ -1544,7 +1494,7 @@ netsim_sip_start_call(struct netsim_sip *sp,
     return (false);
   }
   if (local_registrar_mode(sp) &&
-      peer_binding_find_const(sp, &sp->pending_call.target_user) == NULL) {
+      registrar_find(sp, &sp->pending_call.target_user, NULL) == NULL) {
     snprintf(errbuf, errbuf_len, "waiting for peer REGISTER");
     sip_log("call deferred until %s session=0x%016llx",
       "peer REGISTER arrives",
@@ -1658,7 +1608,7 @@ netsim_sip_registration_ready(const struct netsim_sip *sp)
 {
 
   return ((!local_registrar_mode(sp) && sp->reg_active) ||
-    (local_registrar_mode(sp) && peer_bindings_valid(sp)));
+    (local_registrar_mode(sp) && registrar_any_bound(sp)));
 }
 
 #else

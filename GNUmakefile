@@ -75,9 +75,10 @@ DIGGER_SIP_COMMON_OBJS = \
 	$(MSRC)/usipy_sip_res.o \
 	$(MSRC)/usipy_sip_response_utils.o \
 	$(MSRC)/usipy_sip_tm_utils.o \
+	$(MSRC)/usipy_sip_register.o \
+	$(MSRC)/usipy_sip_registrar.o \
 	$(MSRC)/usipy_sip_dialog.o \
-	$(MSRC)/usipy_platform.o \
-	$(MPOSIX)/usipy_tm_uac.o
+	$(MSRC)/usipy_platform.o
 DIGGER_SIP_POSIX_OBJS = \
 	$(MPOSIX)/usipy_platform_default.o
 DIGGER_SIP_WIN32_OBJS = \

@@ -8,9 +8,10 @@
 
 #if NETSIM_PLATFORM_SUPPORTED
 
-#include "microsippy/platforms/posix/usipy_tm_uac.h"
 #include "microsippy/src/public/usipy_sip_msg.h"
+#include "microsippy/src/public/usipy_sip_registrar.h"
 #include "microsippy/src/public/usipy_sip_tm.h"
+#include "microsippy/src/public/usipy_sip_tm_utils.h"
 #include "microsippy/src/public/usipy_sip_ua.h"
 #include "microsippy/src/public/usipy_sip_ua_utils.h"
 #include "microsippy/src/public/usipy_str.h"
@@ -33,30 +34,17 @@ struct netsim_sip_call_req {
   uint64_t busy_until_ms;
 };
 
-struct netsim_sip_peer_binding {
-  bool valid;
-  uint64_t expires_at_ms;
-  char peer_user_buf[NETSIM_SIP_USER_BUFSIZE];
-  struct usipy_str peer_user;
-  char contact_uri_buf[NETSIM_SIP_CONTACT_BUFSIZE];
+/* Where to send an INVITE to a peer of the local registrar's */
+struct netsim_sip_peer_target {
   struct usipy_str contact_uri;
-  char target_host[NETSIM_SIP_HOST_BUFSIZE];
   struct usipy_sip_tm_addr target;
-};
-
-struct netsim_sip_register_binding {
-  char peer_user[NETSIM_SIP_USER_BUFSIZE];
-  struct usipy_str contact_uri;
-  char target_host[NETSIM_SIP_HOST_BUFSIZE];
-  uint16_t target_port;
-  unsigned int expires;
+  char host[NETSIM_SIP_HOST_BUFSIZE];
 };
 
 struct netsim_sip {
   netsim_socket_t sock;
   struct netsim_sip_config cfg;
-  struct usipy_tm_uac_production_ids production_ids;
-  uint32_t id_seq; /* See id_policy() */
+  struct usipy_sip_tm_production_ids production_ids;
   struct usipy_sip_tm *tm;
   struct usipy_sip_ua *ua;
   struct usipy_str username;
@@ -79,7 +67,13 @@ struct netsim_sip {
   bool error;
   struct netsim_sip_call_req pending_call;
   struct netsim_sip_call_req answered_call;
-  struct netsim_sip_peer_binding peer_bindings[NETSIM_SIP_MAX_REGISTERED];
+  /* The local registrar (local_registrar_mode()) and its peers' bindings */
+  struct usipy_sip_registrar registrar;
+  struct usipy_sip_registrar_callbacks registrar_cbs;
+  struct usipy_sip_registrar_binding registrar_bindings[NETSIM_SIP_MAX_REGISTERED];
+  /* The address of record a REGISTER being handled bound, 0: none */
+  size_t reg_bound_aor_len;
+  char reg_bound_aor[USIPY_SIP_REGISTRAR_AOR_MAX];
   struct netsim_sip_session pending_remote;
   struct netsim_sip_session current;
   enum usipy_sip_tm_role current_role;
@@ -97,24 +91,16 @@ struct netsim_sip {
 bool local_registrar_mode(const struct netsim_sip *sp);
 void event_push_registered(struct netsim_sip *sp,
   const struct usipy_str *peer_user);
-void peer_binding_clear(struct netsim_sip_peer_binding *bp);
-bool peer_bindings_valid(const struct netsim_sip *sp);
-struct netsim_sip_peer_binding *peer_binding_find(struct netsim_sip *sp,
-  const struct usipy_str *peer_user);
-const struct netsim_sip_peer_binding *peer_binding_find_const(
-  const struct netsim_sip *sp, const struct usipy_str *peer_user);
-struct netsim_sip_peer_binding *peer_binding_store_slot(struct netsim_sip *sp,
-  const struct usipy_str *peer_user);
-int extract_register_binding(const struct usipy_msg *msg,
-  const struct usipy_str *peer_user, struct netsim_sip_register_binding *outp);
-int send_register_ok(struct netsim_sip *sp,
-  const struct usipy_sip_tm_handle_incoming_in *hin, const struct usipy_msg *msg,
-  const struct usipy_str *contact_urip, unsigned int expires);
-int store_peer_registration(struct netsim_sip *sp,
-  const struct usipy_sip_tm_handle_incoming_in *hin,
-  const struct usipy_str *peer_user,
-  const struct usipy_str *contact_urip, const char *target_host,
-  uint16_t target_port, unsigned int expires);
+void registrar_init(struct netsim_sip *sp);
+void registrar_handle(struct netsim_sip *sp,
+  const struct usipy_sip_tm_handle_incoming_in *hin, const struct usipy_msg *msg);
+bool registrar_any_bound(const struct netsim_sip *sp);
+const struct usipy_sip_registrar_binding *registrar_find(
+  const struct netsim_sip *sp, const struct usipy_str *peer_user,
+  struct netsim_sip_peer_target *outp);
+bool registrar_peer_target(const struct usipy_sip_registrar_binding *bp,
+  struct netsim_sip_peer_target *outp);
+void sip_log(const char *fmt, ...) __attribute__ ((format (printf, 1, 2)));
 
 #endif
 
