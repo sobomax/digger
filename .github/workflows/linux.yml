@@ -373,7 +373,9 @@ jobs:
   test_in_docker:
     name: Test ${{ matrix.arch }} on ${{ matrix.base_image }}
     needs: [docker_platforms, build_in_docker]
-    runs-on: ubuntu-latest
+    # Docker 29.4.2 on Ubuntu 26.04 blocks Debian i386's socketcall.
+    # Remove the pin once https://github.com/actions/runner-images/issues/14790 is fixed.
+    runs-on: ${{ matrix.platform == 'linux/386' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
